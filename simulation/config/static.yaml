@@ -1,25 +1,28 @@
 ---
-# Meng-style static network simulation
+# Meng-style static network simulation. This document also serves
+# as a checklist for which parameters are faithful to Meng's, or have
+# been changed for experimental suitability. Further details and justifications for choices made
+# as a result of not being addressed or clarified in Meng are addressed in decisions.md.
+# each parameter or value thus is either an ASSUMPTION (not mentioned in Meng), MODIFIED from Meng, or consistent with the original Meng experiment (no comment).
 
 
 experiment:
   conditions: [no_bot, random, preferential, no_bot_null]
 
 network:
-  type: barabasi-albert
-  directed: false
-  n_humans: 850
-  n_bots: 150
-  ba_m: 10
-  bot_connections: 20 # num bot connections = average degree in network
-  bot_bot_edges: false
-  
+  type: barabasi-albert     # ASSUMPTION: Meng does not clarify which scale-free network is used for network generation, so BA is assumed. 
+  directed: false       
+  n_humans: 850             # MODIFIED: Meng tests bot ratios of 5%, 10%, 15%, 25% on 1000 nodes. 850:150 human to bot ratio is 15% bot, which is the only ratio tested. 
+  n_bots: 150               # MODIFIED: see above
+  ba_m: 10                  # ASSUMPTION: 10 is chosen, as the average degree (m) in a BA network is 2xm = 20, a figure broadly informed by empirical study (see decision.md for more)
+  bot_connections: 20       # ASSUMPTION: number of bot connections is chosen to match the mean human degree.
+  bot_bot_edges: false      # ASSUMPTION: Meng does not specify if bot-bot connections are studied, so they are not included in the replication. 
 
 bots:
-  opinion: 1.0
-  activity: 3.0
+  opinion: 1.0              # MODIFIED: Bots are fixed in either pro or anti-topic positions in Meng. Replication uses only 1.0, examining influence only in one direction. 
+  activity: 3.0             # MODIFIED: Meng tests {2x, 3x, 4x} levels of activeness. Only 3x activeness is tested. 
 
-rewiring: 
+rewiring:              
   q: 0.0
 
 humans:
@@ -28,42 +31,42 @@ humans:
   opinion_max: 1.0
   activity: 1.0 
   epsilon_mean: 0.25
-  epsilon_sd: 0.05
-  epsilon_min: 0.01
+  epsilon_sd: 0.05          # ASSUMPTION: Implemention assumption
+  epsilon_min: 0.01         # ASSUMPTION: Prevention of opinions <= 0.
 
 attention:
   limit: 6
-  if_fewer_than_limit: take_all
-  weighting: activity_times_degree
-  with_replacement: false
+  if_fewer_than_limit: take_all       # ASSUMPTION: Meng does not specify what happens when human has less than 6 degrees
+  weighting: activity_times_degree    
+  with_replacement: false             # ASSUMPTION: Implementation assumption
  
 opinion_update:
-  method: modified_hk
-  threshold_inclusive: true
-  include_self: true
+  method: modified_hk                  
+  threshold_inclusive: true           # ASSUMPTION: Implemention assumption
+  include_self: true                  # ASSUMPTION: Implemention assumption            
   synchronous: true
-  empty_set: keep_opinion
+  empty_set: keep_opinion             # ASSUMPTION: Implemention assumption
 
 simulation:
   steps: 100
   burn_in: 20
-  replicates: 50
-  master_seed: 42
+  replicates: 50                      # ASSUMPTION: Implemention assumption
+  master_seed: 42                     # ASSUMPTION: Implemention assumption
 
 metrics:
   population_scope: humans_only
-  entropy_bins: 10 
+  entropy_bins: 10                    # ASSUMPTION: Implemention assumption
   baseline: 0.5
-  influenced_threshold: 0.05   # human counts as influenced if |x_bot - x_nobot| at final step exceeds this
-  network_every: 10            # steps between network metric measurements
+  influenced_threshold: 0.05          # ASSUMPTION: human counts as influenced if |x_bot - x_nobot| at final step exceeds this
+  network_every: 10                   # ASSUMPTION: steps between network metric measurements
   compute:
     population: [entropy, tendency, polarization]
-    exposure: [h2br, accepted_bot_exposure]            # every step
-    individual: [individual_revision, bot_attributable_revision, proportion_influenced]
+    exposure: [h2br, accepted_bot_exposure]            # ASSUMPTION: accepted_bot_exposure not in Meng. exposure metrics computed at every step.
+    individual: [individual_revision, bot_attributable_revision, proportion_influenced]     # Individual and network metrics not defined in Meng.
     network: [mean_bot_degree, opinion_assortativity]
 
 
 output:
   dir: results/static
-  save_opinion_history: true # save human op at every timestep
+  save_opinion_history: true # save human opinions at every timestep
   save_edge_snapshots_at: [0, 50, 100]

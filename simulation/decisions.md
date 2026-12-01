@@ -1,7 +1,13 @@
 # when installing or updating pkg 
 python -m pip freeze > requirements-lock.txt
 
-# This document serves as a tracker where I note every assumption I took when recreating the Meng model because it was either not specified in the original paper or was but was modified for suitability. 
+## This document serves as a tracker for justifying features and decisions taken regarding the experimental design of the Meng replication and the experimental network. 
 
 
-Metrics: Num bins not specified for opinion_entropy. 10 bins assumed. Log base also not specified for Shannon entropy. Natural log assumed. 
+**MENG REPLICATION**
+
+`ba_m`: the median number of followers for an average US twitter user is 25 ([Pew Research Center, 2019](https://www.pewresearch.org/short-reads/2019/04/24/key-takeaways-from-our-new-study-of-how-americans-use-twitter)) 
+
+
+`Entropy`: Num of bins (n) not specified for opinion entropy metric. 10 bins assumed. Log base also not specified for Shannon entropy. Natural log assumed. 
+
