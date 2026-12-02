@@ -31,8 +31,8 @@ humans:
   opinion_max: 1.0
   activity: 1.0 
   epsilon_mean: 0.25
-  epsilon_sd: 0.05          # ASSUMPTION: Implemention assumption
-  epsilon_min: 0.01         # ASSUMPTION: Prevention of opinions <= 0.
+  epsilon_sd: 0.05                    # ASSUMPTION: Implemention assumption
+  epsilon_min: 0.01                   # ASSUMPTION: Prevention of opinions <= 0.
 
 attention:
   limit: 6
@@ -60,10 +60,14 @@ metrics:
   influenced_threshold: 0.05          # ASSUMPTION: human counts as influenced if |x_bot - x_nobot| at final step exceeds this
   network_every: 10                   # ASSUMPTION: steps between network metric measurements
   compute:
-    population: [entropy, tendency, polarization]
-    exposure: [h2br, accepted_bot_exposure]            # ASSUMPTION: accepted_bot_exposure not in Meng. exposure metrics computed at every step.
+    population: [entropy, tendency, polarization]                   # MODIFIED: polarization is defined differently to Meng.
+    exposure: [h2br, accepted_bot_exposure]                         # ASSUMPTION: accepted_bot_exposure not in Meng. exposure metrics computed at every step.
     individual: [individual_revision, bot_attributable_revision, proportion_influenced]     # Individual and network metrics not defined in Meng.
     network: [mean_bot_degree, opinion_assortativity]
+
+convergence:                     # network considered converged when mean absolute opinion change is <= 0.01 for 5 consecutive timesteps.   
+  threshold: 0.01
+  continue_for: 5
 
 
 output:

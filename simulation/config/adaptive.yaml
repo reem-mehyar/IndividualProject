@@ -89,6 +89,10 @@ sensitivity:
   network_size: [3000, 5000]
   #could add mroe if needed
 
+convergence:                     # network considered converged when average opinion change is <= 0.01 for 5 consecutive timesteps.   
+  threshold: 0.01
+  continue_for: 5
+
 output:
   dir: results/adaptive
   save_opinion_history: true
