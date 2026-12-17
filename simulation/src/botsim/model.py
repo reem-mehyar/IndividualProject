@@ -11,7 +11,7 @@ MAX_REPLACEMENT_TRIES = 10_000
 
 
 @dataclass
-class StepInfo: #Metrics for one step
+class StepInfo: # Metrics for one step
 
     h2br: float                    # share of humans with >= 1 bot in their attention set
     accepted_bot_exposure: float   # share with >= 1 bot that is also within their threshold

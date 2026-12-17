@@ -15,7 +15,7 @@ network:
   n_humans: 850             # MODIFIED: Meng tests bot ratios of 5%, 10%, 15%, 25% on 1000 nodes. 850:150 human to bot ratio is 15% bot, which is the only ratio tested. 
   n_bots: 150               # MODIFIED: see above
   ba_m: 10                  # ASSUMPTION: 10 is chosen, as the average degree (m) in a BA network is 2xm = 20, a figure broadly informed by empirical study (see decision.md for more)
-  bot_connections: 20       # ASSUMPTION: number of bot connections is chosen to match the mean human degree.
+  bot_connections: 10       # ASSUMPTION: number of bot connections is chosen to be half of the mean human degree.
   bot_bot_edges: false      # ASSUMPTION: Meng does not specify if bot-bot connections are studied, so they are not included in the replication. 
 
 bots:
@@ -57,7 +57,7 @@ metrics:
   population_scope: humans_only
   entropy_bins: 10                    # ASSUMPTION: Implemention assumption
   baseline: 0.5
-  influenced_threshold: 0.05          # ASSUMPTION: human counts as influenced if |x_bot - x_nobot| at final step exceeds this
+  influenced_threshold: 0.1          # ASSUMPTION: human counts as influenced if |x_bot - x_nobot| at final step exceeds this
   network_every: 10                   # ASSUMPTION: steps between network metric measurements
   compute:
     population: [entropy, tendency, polarization]                   # MODIFIED: polarization is defined differently to Meng.
@@ -68,7 +68,6 @@ metrics:
 convergence:                     # network considered converged when mean absolute opinion change is <= 0.01 for 5 consecutive timesteps.   
   threshold: 0.01
   continue_for: 5
-
 
 output:
   dir: results/static

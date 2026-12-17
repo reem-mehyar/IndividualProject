@@ -31,9 +31,18 @@ $$
 
 Where a positive T indicates more opinions lean towards supportive, and a negative T indicates more opinions are anti-topic. 
 
+
+`bot_connections`: This number was tested on values of 10 and 20 (half the mean human degree and same as mean human degree). Decision to keep bot connectoins at 10 since bots have less connecitvity than humans on avg. H2BR halved as bot connections did (20 degrees = 0.8 h2br, 10 = 0.4 h2br)
+
 ### Other assumptions
 
 Meng divides human opinions into either support or opposition to a specific topic. It is unclear how exactly opinions are assigned to either category, so 0.5 is assumed to be the dividing point, with opinions below 0.5 opposing and above supporting. 
 
 
+
+
+
+### Achieved Results vs Meng
+
+tendency and polarization seem to roughly match, entropys overall trend is the same however big magnitude diff. 
 
