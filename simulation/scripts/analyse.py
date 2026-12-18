@@ -219,14 +219,32 @@ def compare_strategies():
     print(f"Mean difference: {mean:+.4f}")
     print(f"95% CI: [{mean - half:.4f}, {mean+half:.4f}]")
 
-
+# Paired CI for Meng Metrics (entropy, tendency, polarization)
   
+def compare_population_metrics():
+
+    for metric in ("entropy", "tendency", "polarization"):
+        random = load("random", metric)[:, -1]
+        preferential = load("preferential", metric)[:, -1]
+        difference = random - preferential
+
+        mean, half = band(difference)
+
+        print(f"\n{metric.capitalize()}")
+        print(f"Mean difference: {mean:+.4f}")
+        print(f"95% CI: [{mean - half:+.4f}, {mean + half:+.4f}]")
+
 def main():
 
     plot_population_metrics()
     plot_exposure_metrics()
     plot_individual_metrics()
+
+    print(f"\n")
+    print(f"Results for {RESULTS.name}")
+    
     compare_strategies()
+    compare_population_metrics()
    
 if __name__ == "__main__":
     main()
