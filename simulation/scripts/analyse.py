@@ -3,13 +3,17 @@
 
 from pathlib import Path
 import glob 
-import pandas as pd
+import argparse
 import matplotlib.pyplot as plt
 from scipy.stats import t as student_t #used for calculating 95% conf intervals
 import numpy as np
 
-RESULTS = Path(("results/static"))
-FIGURES = Path("results/figures")
+parser = argparse.ArgumentParser()
+parser.add_argument("--run", required=True)
+args = parser.parse_args()
+
+RESULTS = Path("results/static") / args.run
+FIGURES = RESULTS / "figures"
 FIGURES.mkdir(parents=True, exist_ok=True)
 
 def load(condition, key):
@@ -79,6 +83,8 @@ def plot_exposure_metrics():
         plt.close()
 
 
+# functions for individual metrics
+
 COLOURS = {
     "no_bot": "black",
     "no_bot_null": "tab:grey",
@@ -107,14 +113,7 @@ def paired_differences():
             raise ValueError(f"Initial opinions do not match for {condition}")
 
         differences[condition] = final - no_bot_final
-
     return differences
-
-
-def calibrated_threshold(null_differences):
-    """95th percentile of absolute no-bot null differences."""
-    return float(np.percentile(np.abs(null_differences), 95))
-
 
 def strip(ax, values_by_condition, ylabel):
   
@@ -136,9 +135,7 @@ def plot_individual_revision():
     for condition in ("no_bot", "random", "preferential"):
         final = load(condition, "x_final")
         initial = load(condition, "x0")
-
         revision = (final - initial).flatten()
-
         ax.hist( revision, bins=40, range=(-1, 1), histtype="step", linewidth=1.8, color=COLOURS[condition], label=f"{LABELS[condition]} (mean {revision.mean():+.3f})")
         ax.axvline( revision.mean(), color=COLOURS[condition], linestyle=":", linewidth=1.2, )
 
@@ -147,11 +144,9 @@ def plot_individual_revision():
     ax.set_ylabel("Human observations")
     ax.set_title("Distribution of Individual Opinion Revisions")
     ax.legend()
-
     fig.tight_layout()
     fig.savefig(FIGURES / "individual_revision.png", dpi=200)
     plt.close(fig)
-
 
 def plot_bot_attributable_revision():
 
@@ -159,7 +154,6 @@ def plot_bot_attributable_revision():
 
     max_revision = max(np.max(np.abs(d)) for d in differences.values())
     limit = max(0.1, float(np.ceil(max_revision * 10) / 10))
-
     fig, (ax_hist, ax_rep) = plt.subplots(1, 2, figsize=(13, 5))
 
     for condition, revision in differences.items(): ax_hist.hist( revision.flatten(), bins=60, range=(-limit, limit), density=True, histtype="step", linewidth=1.8, color=COLOURS[condition], linestyle="--" if condition == "no_bot_null" else "-", label=LABELS[condition], )
@@ -170,16 +164,12 @@ def plot_bot_attributable_revision():
     ax_hist.legend()
 
     replicate_means = {condition: revision.mean(axis=1) for condition, revision in differences.items()}
-
     strip(ax_rep, replicate_means, "Mean bot-associated revision")
-
     ax_rep.axhline(0, color="black", linestyle="--")
     ax_rep.set_title("Mean Revision per Replicate (95% CI)")
-
     fig.tight_layout()
     fig.savefig(FIGURES / "bot_attributable_revision.png", dpi=200)
     plt.close(fig)
-
 
 def plot_proportion_influence():
   
@@ -204,19 +194,39 @@ def plot_proportion_influence():
     fig.savefig(FIGURES / "proportion_influence.png", dpi=200)
     plt.close(fig)
  
-   
 def plot_individual_metrics():
 
     plot_individual_revision()
     plot_bot_attributable_revision()
     plot_proportion_influence()
-    
+
+
+# Random v Pref CI analysis
+
+
+def compare_strategies():
+
+    no_bot = load("no_bot", "x_final")
+    random = load("random", "x_final")
+    preferential = load("preferential", "x_final")
+
+    random_revision = (random - no_bot).mean(axis=1)
+    preferential_revision = (preferential - no_bot).mean(axis=1)
+
+    difference = random_revision - preferential_revision #positive result: random produced greater opinion shift to bot opinion. Negative result: pref produced greater result
+    mean, half = band(difference)
+
+    print(f"Mean difference: {mean:+.4f}")
+    print(f"95% CI: [{mean - half:.4f}, {mean+half:.4f}]")
+
+
   
 def main():
 
     plot_population_metrics()
     plot_exposure_metrics()
     plot_individual_metrics()
+    compare_strategies()
    
 if __name__ == "__main__":
     main()

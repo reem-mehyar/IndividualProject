@@ -9,6 +9,7 @@ output directory, then prints means with 95% confidence intervals.
 """
 import argparse
 import time
+import shutil
 from pathlib import Path
 import numpy as np 
 from botsim.config import load_config, validate_config  
@@ -28,7 +29,15 @@ def main():
     cfg = load_config(args.config)
     validate_config(cfg)
     reps = args.replicates or cfg["simulation"]["replicates"]
-    out = Path(args.out or cfg["output"]["dir"])
+    base = Path(args.out or cfg["output"]["dir"])
+    base.mkdir(parents=True, exist_ok=True)
+    run = 1
+    while (base / f"run_{run:03d}").exists():
+        run += 1
+    out = base / f"run_{run:03d}"
+    out.mkdir()
+    shutil.copy(args.config, out / "static.yaml")
+    print(f"Saving results to: {out}")
     keep_history = cfg["output"].get("save_opinion_history", True) and not args.no_history
     threshold = cfg["metrics"]["influenced_threshold"]
     bot_sign = float(np.sign(cfg["bots"]["opinion"] - cfg["metrics"]["baseline"]))
@@ -49,7 +58,6 @@ def main():
                                **{k: v for k, v in pm.items() if np.isscalar(v)}})
         print(f"replicate {r + 1}/{reps} done ({time.time() - start:.0f}s)", flush=True)
 
-    out.mkdir(parents=True, exist_ok=True)
     write_csv(out / "summary.csv", summary)
     write_csv(out / "paired.csv", paired)
 
