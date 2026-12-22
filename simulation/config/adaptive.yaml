@@ -7,24 +7,21 @@ experiment:
   paired_baseline: no_bot
 
 network:
-  type: directed_twt_like
-  directed: true 
   n_humans: 850
   n_bots: 150
   generator:                         # fill from Myers 2014 / Efstathiades 2015; loader should refuse to run while any value is null
     method: directed_configuration_model
-    mean_out_degree: null
-    in_degree: {family: null, exponent: null, max_degree: 849}   # truncated at n_humans - 1
-    out_degree: {family: null}
-    reciprocity: null
+    mean_degree: 35              # justify using kwak efthia and sensitiyivy test 20, 60
+    in_degree: {family: truncated_power_law, exponent: null, max_degree: 849}  # need to calibrate 
+    out_degree: {family: lognormal, mu: null, sigma: null}
     allow_self_loops: false
     allow_multi_edges: false
-
+    # measuee recoprocity in graph
 
 bots:
   opinion: 1.0
   activity: 3.0 
-  followers: mean_human_in_degree
+  followers: 20          # setting to 20 as in static sim for now
   follows_others: false
   follow_adds_edge: true # human who follows bot keeps existing edges
 
@@ -33,7 +30,15 @@ humans:
   initial_opinion_dist: uniform
   opinion_min: 0.0
   opinion_max: 1.0
-  activity: 1.0 
+  activity:
+    mode: categorical    # implement murdock activity dist, compare against 1.0 og
+    fixed_value: 1.0
+    groups:
+      - {fraction: 0.05, weight: 0.08}       # ref in murdock table 3
+      - {fraction: 0.20, weight: 0.04}
+      - {fraction: 0.25, weight: 0.02}
+      - {fraction: 0.50, weight: 0.01}
+    normalize_mean: 1.0
   epsilon_mean: 0.25
   epsilon_sd: 0.05
   epsilon_min: 0.01
@@ -75,13 +80,14 @@ metrics:
   population_scope: humans_only
   entropy_bins: 10
   baseline: 0.5
-  influenced_threshold: 0.05
+  influenced_threshold: 0.1
   network_every: 10
   compute:
     population: [entropy, tendency, polarization]
     exposure: [h2br, accepted_bot_exposure]                        # every step
     individual: [individual_revision, bot_attributable_revision, proportion_influenced]
-    network: [mean_bot_in_degree, opinion_assortativity, in_degree_gini, unfollow_counts] # gini measures whether rewiring concentrates followers around a few popular accounts or dist more evenly
+    network: [mean_bot_in_degree, opinion_assortativity, in_degree_gini, unfollow_counts, reciprocity, largest_weakly_connected_component, largest_strongly_connected_component, avg_clustering_coef] 
+  # gini measures whether rewiring concentrates followers around a few popular accounts or dist more evenly
 
 sensitivity:
   enabled: false
@@ -90,8 +96,10 @@ sensitivity:
   #could add mroe if needed
 
 convergence:                     # network considered converged when average opinion change is <= 0.01 for 5 consecutive timesteps.   
-  threshold: 0.01
-  continue_for: 5
+  opinion: 
+    metric: mean_abs_change
+    threshold: 0.01
+    continue_for: 5
 
 output:
   dir: results/adaptive
