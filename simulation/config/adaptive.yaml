@@ -12,11 +12,10 @@ network:
   generator:                         # fill from Myers 2014 / Efstathiades 2015; loader should refuse to run while any value is null
     method: directed_configuration_model
     mean_degree: 35              # justify using kwak efthia and sensitiyivy test 20, 60
-    in_degree: {family: truncated_power_law, exponent: null, max_degree: 849}  # need to calibrate 
-    out_degree: {family: lognormal, mu: null, sigma: null}
+    in_degree: {family: truncated_power_law, exponent: 2.2, max_degree: 849}  # need to calibrate 
+    out_degree: {family: lognormal, mu: 3.56, sigma: 1.694} # testing myers mu and sigma
     allow_self_loops: false
     allow_multi_edges: false
-    # measuee recoprocity in graph
 
 bots:
   opinion: 1.0
@@ -86,7 +85,7 @@ metrics:
     population: [entropy, tendency, polarization]
     exposure: [h2br, accepted_bot_exposure]                        # every step
     individual: [individual_revision, bot_attributable_revision, proportion_influenced]
-    network: [mean_bot_in_degree, opinion_assortativity, in_degree_gini, unfollow_counts, reciprocity, largest_weakly_connected_component, largest_strongly_connected_component, avg_clustering_coef] 
+    network: [mean_bot_in_degree, opinion_assortativity, in_degree_gini, unfollow_counts, reciprocity, largest_wcc_proportion, largest_scc_proportion, clustering_coef] 
   # gini measures whether rewiring concentrates followers around a few popular accounts or dist more evenly
 
 sensitivity:
