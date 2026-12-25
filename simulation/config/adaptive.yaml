@@ -11,7 +11,12 @@ network:
   n_bots: 150
   generator:                         # fill from Myers 2014 / Efstathiades 2015; loader should refuse to run while any value is null
     method: directed_configuration_model
-    mean_degree: 35              # justify using kwak efthia and sensitiyivy test 20, 60
+    mean_degree: 35                   # justify using kwak efthia and sensitiyivy test 20, 60
+    social_structure:
+      enabled: true
+      reciprocity_target: 0.3
+      closure_fraction: 0.05
+      homophily: null
     in_degree: {family: truncated_power_law, exponent: 2.2, max_degree: 849}  # need to calibrate 
     out_degree: {family: lognormal, mu: 3.56, sigma: 1.694} # testing myers mu and sigma
     allow_self_loops: false
@@ -23,7 +28,6 @@ bots:
   followers: 20          # setting to 20 as in static sim for now
   follows_others: false
   follow_adds_edge: true # human who follows bot keeps existing edges
-
 
 humans:
   initial_opinion_dist: uniform

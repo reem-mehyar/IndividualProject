@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import networkx as nx
 import numpy as np
+from .social_structure import add_social_structure
 
 
 def _degrees_with_total(raw: np.ndarray, total: int, maximum: int,
@@ -165,7 +166,13 @@ def directed_human_graph_from_cfg(cfg: dict, rngs: dict) -> nx.DiGraph:
     # Resample before attempting a new configuration-model realization.
     for attempt in range(40):
         if nx.is_digraphical(in_deg.tolist(), out_deg.tolist()):
-            return _simple_realization(in_deg, out_deg, rng)
+            graph = _simple_realization(in_deg, out_deg, rng)
+            social = cfg["network"]["generator"].get("social_structure", {})
+            if social.get("enabled", False):
+                hum = cfg["humans"]
+                x0 = rngs["opinions"].uniform(hum["opinion_min"],hum["opinion_max"], cfg["network"]["n_humans"],)
+                graph = add_social_structure( graph, x0, rng, reciprocity=float(social.get("reciprocity_target", 0.30)), closure=float(social.get("closure_fraction", 0.25)), homophily=social.get("homophily", None))  
+            return graph
         in_deg, out_deg = _sample_sequences(cfg, rng)
     raise ValueError(
         "Could not sample a graphical in/out-degree sequence in 40 attempts. "

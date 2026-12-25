@@ -27,8 +27,13 @@ def write_csv(path, rows: list[dict]) -> None:
         with open(path, "w", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=list(rows[0]))
             writer.writeheader()
-            writer.writerows(rows)
 
+            for row in rows:
+                formatted_row = {
+                    key: f"{value:.4f}" if isinstance(value, (float, np.floating)) else value
+                    for key, value in row.items()
+                }
+                writer.writerow(formatted_row)
 
 SUMMARY_COLS = ["final_entropy", "final_tendency", "final_polarization",
                 "mean_h2br", "mean_accepted_bot_exposure"]
