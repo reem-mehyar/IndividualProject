@@ -164,7 +164,7 @@ def directed_human_graph_from_cfg(cfg: dict, rngs: dict) -> nx.DiGraph:
     in_deg, out_deg = _sample_sequences(cfg, rng)
     # Graphicality is not guaranteed when sampling heterogeneous marginals.
     # Resample before attempting a new configuration-model realization.
-    for attempt in range(40):
+    for attempt in range(400):
         if nx.is_digraphical(in_deg.tolist(), out_deg.tolist()):
             graph = _simple_realization(in_deg, out_deg, rng)
             social = cfg["network"]["generator"].get("social_structure", {})

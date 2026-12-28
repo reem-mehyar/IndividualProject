@@ -1,155 +1,302 @@
-"""Optional social structure for the adaptive human follower graph.
+"""Degree-preserving initial social structure for a directed human follower graph.
 
-A directed edge u -> v means u follows v.  The transformation preserves
-node count and total directed edge count, not each node's individual degree.
-Opinion affinity is optional; use homophily=None to avoid initial opinion sorting.
+Drop-in replacement for ``botsim/adaptive/social_structure.py``.
+An edge u -> v means u follows v. All changes occur before bot attachment.
+
+Reciprocity: targeted degree-preserving directed 2-switches, followed by neutral
+mixing to escape local optima. Clustering: mutual-pair exchanges which keep
+reciprocity AND every in/out degree exactly fixed.
+
+The target reciprocity is not guaranteed: an upper bound from min(in,out) may
+be loose and some degree sequences cannot realize the requested target.
 """
 from __future__ import annotations
-
+import warnings
 import networkx as nx
 import numpy as np
 
-
-def _weights(distances: np.ndarray, homophily: float | None) -> np.ndarray:
-    if homophily is None:
-        return np.ones(len(distances), dtype=float) / len(distances)
-    if homophily <= 0:
-        raise ValueError("homophily must be positive or None")
-    scores = np.exp(-np.asarray(distances, dtype=float) / homophily)
-    total = float(scores.sum())
-    if not np.isfinite(total) or total <= 0:
-        return np.ones(len(distances), dtype=float) / len(distances)
-    return scores / total
-
-
-def _neighbors(g: nx.DiGraph, node: int) -> set[int]:
-    return set(g.successors(node)) | set(g.predecessors(node))
-
-def _remove_one_way(g: nx.DiGraph, rng: np.random.Generator, count: int, protected: set[tuple[int, int]], tournament: int = 8) -> None:
-    """Pay for added reverse edges by removing weakly embedded one-way edges."""
-    candidates = [(u, v) for u, v in g.edges()
-                  if (u, v) not in protected and not g.has_edge(v, u)]
-    if len(candidates) < count:
-        raise ValueError("Insufficient one-way edges to preserve edge count")
-
-    for _ in range(count):
-        indices = rng.integers(len(candidates), size=min(tournament, len(candidates)))
-        def embeddedness(index: int) -> int:
-            u, v = candidates[int(index)]
-            return len(_neighbors(g, u) & _neighbors(g, v))
-        chosen = int(indices[min(range(len(indices)), key=lambda k: embeddedness(indices[k]))])
-        u, v = candidates[chosen]
-        g.remove_edge(u, v)
-        candidates[chosen] = candidates[-1]
-        candidates.pop()
-
-
-def add_follow_backs(graph: nx.DiGraph, x: np.ndarray, rng: np.random.Generator, target: float, homophily: float | None = None) -> nx.DiGraph:
-    """Increase reciprocity through follow-backs while preserving total edges."""
-    if not 0 <= target <= 1:
-        raise ValueError("reciprocity target must be in [0, 1]")
-    g = graph.copy()
+def _reciprocity(g):
     e = g.number_of_edges()
-    if e == 0:
-        return g
-    edges = np.asarray(list(g.edges()), dtype=int).reshape(-1, 2)
-    is_mutual = np.asarray([g.has_edge(int(v), int(u)) for u, v in edges])
-    desired = max(0, int(round((target * e - int(is_mutual.sum())) / 2)))
-    if desired == 0:
-        return g
-    one_way = np.flatnonzero(~is_mutual)
-    # Each follow-back converts 2 existing/added edges into reciprocal ones.
-    # An additional one-way edge must be available for deletion, hence 3k <= one-way.
-    if 3 * desired > len(one_way):
-        raise ValueError("Requested reciprocity is not achievable with this follow-back method")
+    return sum(g.has_edge(v, u) for u, v in g.edges()) / e if e else 0.0
 
-    u = edges[one_way, 0]
-    v = edges[one_way, 1]
-    probabilities = _weights(np.abs(x[u] - x[v]), homophily)
-    picked = rng.choice(one_way, size=desired, replace=False, p=probabilities)
-    protected: set[tuple[int, int]] = set()
-    for index in picked:
-        a, b = map(int, edges[index])
-        g.add_edge(b, a)
-        protected.add((a, b))
-        protected.add((b, a))
-    _remove_one_way(g, rng, desired, protected)
-    assert g.number_of_edges() == e
-    return g
+def _mutual_neighbors(g):
+    return {u: {v for v in g.successors(u) if g.has_edge(v, u)} for u in g}
+
+def _reciprocity_swaps(g, rng, target, x, homophily):
+    """Preferentially create a reverse edge by swapping two unilateral edges.
+
+    Given a->b, b->d, c->a, replace b->d and c->a by b->a and c->d.
+    Both removed edges are unilateral, so no reciprocal ties are destroyed.
+    The swap preserves each node's in/out degree exactly. We search several
+    candidate pairs per selected one-way edge rather than blindly guessing one.
+
+    When stuck, a bounded number of neutral 2-switches is accepted to permit
+    different local configurations; neutral switches never reduce reciprocity.
+    """
+    e = g.number_of_edges()
+    if not e:
+        return 0
+    desired_pairs = int(np.ceil(target * e / 2))
+    paired = sum(g.has_edge(v, u) for u, v in g.edges()) // 2
+    if paired >= desired_pairs:
+        return 0
+
+    edges = list(g.edges())
+    indexes = {edge: i for i, edge in enumerate(edges)}
+    one_out = {u: set() for u in g}
+    one_in = {u: set() for u in g}
+    for u, v in edges:
+        if not g.has_edge(v, u):
+            one_out[u].add(v)
+            one_in[v].add(u)
+
+    def refresh(u, v):
+        # Refresh the unilateral status of both directions of pair {u,v}.
+        one_out[u].discard(v)
+        one_in[v].discard(u)
+        one_out[v].discard(u)
+        one_in[u].discard(v)
+        uv, vu = g.has_edge(u, v), g.has_edge(v, u)
+        if uv and not vu:
+            one_out[u].add(v)
+            one_in[v].add(u)
+        if vu and not uv:
+            one_out[v].add(u)
+            one_in[u].add(v)
+
+    def apply(old1, old2, new1, new2):
+        for u, v in (old1, old2):
+            g.remove_edge(u, v)
+        for u, v in (new1, new2):
+            g.add_edge(u, v)
+        i, j = indexes.pop(old1), indexes.pop(old2)
+        edges[i], edges[j] = new1, new2
+        indexes[new1], indexes[new2] = i, j
+        for u, v in (old1, old2, new1, new2):
+            refresh(u, v)
+
+    def delta_pairs(old1, old2, new1, new2):
+        removed = {old1, old2}
+        added = {new1, new2}
+        affected = {frozenset(edge) for edge in removed | added}
+        before = after = 0
+        for pair in affected:
+            u, v = tuple(pair)
+            before += g.has_edge(u, v) and g.has_edge(v, u)
+            def exists(a, b):
+                return (a, b) in added or ((a, b) not in removed and g.has_edge(a, b))
+            after += exists(u, v) and exists(v, u)
+        return after - before
+
+    successes = 0
+    total_attempts = 0
+    # Attempt budget scales with size, while stagnation terminates unproductive passes.
+    budget = max(80_000, 32 * e)
+    stagnation = max(16_000, 5 * e)
+    last_gain = 0
+    neutral_count = 0
+    neutral_limit = max(8_000, e // 2)
+    while paired < desired_pairs and total_attempts < budget:
+        total_attempts += 1
+        a, b = edges[int(rng.integers(e))]
+        if b not in one_out[a] or not one_out[b] or not one_in[a]:
+            continue
+        d_candidates = tuple(one_out[b])
+        c_candidates = tuple(one_in[a])
+        # Sample several combinations, prioritizing a second reciprocal tie.
+        candidate = None
+        tries = min(14, max(3, len(d_candidates) * len(c_candidates)))
+        for _ in range(tries):
+            d = d_candidates[int(rng.integers(len(d_candidates)))]
+            c = c_candidates[int(rng.integers(len(c_candidates)))]
+            if len({a, b, c, d}) != 4 or g.has_edge(c, d):
+                continue
+            if homophily is not None:
+                if rng.random() >= np.exp(-abs(float(x[b]) - float(x[a])) / homophily):
+                    continue
+            candidate = ((b, d), (c, a), (b, a), (c, d))
+            if g.has_edge(d, c):  # creates a second reciprocal pair
+                break
+        if candidate is not None:
+            apply(*candidate)
+            # Both deleted edges are unilateral. First new edge always reciprocates.
+            paired += 1 + int(g.has_edge(candidate[3][1], candidate[3][0]))
+            successes += 1
+            last_gain = total_attempts
+            continue
+
+        # When targeted swaps become scarce, allow neutral 2-switches that
+        # rearrange the unilateral subgraph without changing reciprocity.
+        if total_attempts - last_gain > stagnation // 4 and neutral_count < neutral_limit:
+            u, v = edges[int(rng.integers(e))]
+            c, d = edges[int(rng.integers(e))]
+            if len({u, v, c, d}) == 4 and not g.has_edge(u, d) and not g.has_edge(c, v):
+                gain = delta_pairs((u, v), (c, d), (u, d), (c, v))
+                if gain == 0:
+                    apply((u, v), (c, d), (u, d), (c, v))
+                    neutral_count += 1
+        if total_attempts - last_gain > stagnation:
+            break
+    return successes
 
 
-def close_mutual_triads(graph: nx.DiGraph, x: np.ndarray, rng: np.random.Generator, fraction: float, homophily: float | None = None, tournament: int = 8) -> nx.DiGraph:
-    """Exchange weakly embedded mutual pairs for mutual friend-of-friend pairs."""
-    if not 0 <= fraction <= 1:
-        raise ValueError("closure fraction must be in [0, 1]")
-    g = graph.copy()
-    mutual = {u: {v for v in g.successors(u) if g.has_edge(v, u)}
-              for u in g.nodes()}
-    pairs = sorted({(min(u, v), max(u, v)) for u in mutual for v in mutual[u]})
-    if not pairs or fraction == 0:
-        return g
-    target = round(fraction * len(pairs))
+
+def _mixed_reciprocity_swaps(g, rng, target, x, homophily):
+    """Second pass: permit dismantling one mutual pair to create two new pairs.
+
+    This escapes the local optima of unilateral-only moves while requiring a
+    *strictly positive net* gain in reciprocal pairs on each accepted swap.
+    """
+    e = g.number_of_edges()
+    paired = int(round(_reciprocity(g) * e / 2))
+    goal = int(np.ceil(target * e / 2))
+    edges = list(g.edges())
+    indexes = {edge: i for i, edge in enumerate(edges)}
+    budget = max(100_000, 12 * e)
+    stale = max(45_000, 5 * e)
+    last_gain = 0
+    changes = 0
+    for attempt in range(budget):
+        if paired >= goal or attempt - last_gain > stale:
+            break
+        a, b = edges[int(rng.integers(e))]
+        if g.has_edge(b, a) or not g.out_degree(b) or not g.in_degree(a):
+            continue
+        bs = list(g.successors(b))
+        cs = list(g.predecessors(a))
+        found = None
+        for _ in range(8):
+            d = bs[int(rng.integers(len(bs)))]
+            c = cs[int(rng.integers(len(cs)))]
+            if len({a, b, c, d}) < 4 or g.has_edge(c, d):
+                continue
+            # Change in reciprocal *pairs*: reverse a->b gains 1;
+            # reverse d->c may gain 1; reverse ties destroyed may cost 1.
+            delta = (1 + int(g.has_edge(d, c))
+                     - int(g.has_edge(d, b)) - int(g.has_edge(a, c)))
+            if delta > 0:
+                if homophily is not None and rng.random() >= np.exp(
+                        -abs(float(x[a]) - float(x[b])) / homophily):
+                    continue
+                found = (b, d, c, a, delta)
+                if delta == 2:
+                    break
+        if found is None:
+            continue
+        b, d, c, a, delta = found
+        old1, old2 = (b, d), (c, a)
+        new1, new2 = (b, a), (c, d)
+        g.remove_edges_from((old1, old2))
+        g.add_edges_from((new1, new2))
+        i, j = indexes.pop(old1), indexes.pop(old2)
+        edges[i], edges[j] = new1, new2
+        indexes[new1], indexes[new2] = i, j
+        paired += delta
+        changes += 1
+        last_gain = attempt
+    return changes
+
+def _mutual_triangle_swaps(g, rng, fraction, x, homophily):
+    """Mutual-pair swaps that raise triangle count and preserve reciprocity."""
+    if fraction <= 0:
+        return 0
+    mutual = _mutual_neighbors(g)
+    pairs = sum(map(len, mutual.values())) // 2
+    target_swaps = int(round(fraction * pairs))
     nodes = [u for u in mutual if mutual[u]]
-    completed = attempts = 0
-    while completed < target and attempts < 100 * max(target, 1):
+    if not nodes or target_swaps == 0:
+        return 0
+    successes = attempts = 0
+    max_attempts = max(10_000, 100 * target_swaps)
+    while successes < target_swaps and attempts < max_attempts:
         attempts += 1
-        u = int(nodes[rng.integers(len(nodes))])
+        u = nodes[int(rng.integers(len(nodes)))]
         if not mutual[u]:
             continue
-        neighbors = tuple(mutual[u])
-        v = int(neighbors[rng.integers(len(neighbors))])
-        possible = [int(w) for w in mutual[v]
-                    if w != u and w not in mutual[u]
-                    and not g.has_edge(u, w) and not g.has_edge(w, u)]
-        if not possible:
+        neigh = tuple(mutual[u])
+        v = neigh[int(rng.integers(len(neigh)))]
+        candidates = [w for w in mutual[v] if w != u and w not in mutual[u]
+                      and not g.has_edge(u, w) and not g.has_edge(w, u)]
+        if not candidates:
             continue
-        probabilities = _weights(np.abs(x[possible] - x[u]), homophily)
-        w = int(rng.choice(possible, p=probabilities))
-        keep = {frozenset((u, v)), frozenset((v, w))}
-
-        selected = None
-        for _ in range(tournament):
-            index = int(rng.integers(len(pairs)))
-            a, b = pairs[index]
-            if b not in mutual[a] or frozenset((a, b)) in keep:
+        w = candidates[int(rng.integers(len(candidates)))]
+        a_choices = tuple(mutual[u] - {v, w})
+        b_choices = tuple(mutual[w] - {v, u})
+        if not a_choices or not b_choices:
+            continue
+        a = a_choices[int(rng.integers(len(a_choices)))]
+        b = b_choices[int(rng.integers(len(b_choices)))]
+        if len({u, w, a, b}) < 4 or g.has_edge(a, b) or g.has_edge(b, a):
+            continue
+        lost = len(mutual[u] & mutual[a]) + len(mutual[w] & mutual[b])
+        gained = (len((mutual[u] - {a}) & (mutual[w] - {b}))
+                  + len((mutual[a] - {u}) & (mutual[b] - {w})))
+        if gained <= lost:
+            continue
+        if homophily is not None:
+            difference = abs(float(x[u]) - float(x[w])) + abs(float(x[a]) - float(x[b]))
+            if rng.random() >= np.exp(-difference / (2.0 * homophily)):
                 continue
-            embeddedness = len(mutual[a] & mutual[b])
-            if selected is None or embeddedness < selected[0]:
-                selected = (embeddedness, index, a, b)
-        if selected is None:
-            continue
-        _, index, a, b = selected
-        g.remove_edge(a, b)
-        g.remove_edge(b, a)
-        mutual[a].remove(b)
-        mutual[b].remove(a)
-        g.add_edge(u, w)
-        g.add_edge(w, u)
-        mutual[u].add(w)
-        mutual[w].add(u)
-        pairs[index] = (min(u, w), max(u, w))
-        completed += 1
-
-    if completed < target:
-        print(f"Social closure: completed {completed}/{target} proposed mutual-pair moves")
-    return g
+        g.remove_edges_from(((u, a), (a, u), (w, b), (b, w)))
+        g.add_edges_from(((u, w), (w, u), (a, b), (b, a)))
+        mutual[u].remove(a); mutual[a].remove(u)
+        mutual[w].remove(b); mutual[b].remove(w)
+        mutual[u].add(w); mutual[w].add(u)
+        mutual[a].add(b); mutual[b].add(a)
+        successes += 1
+    return successes
 
 
 def add_social_structure(graph: nx.DiGraph, x: np.ndarray,
                          rng: np.random.Generator, *,
-                         reciprocity: float = 0.30,
-                         closure: float = 0.25,
+                         reciprocity: float = 0.30, closure: float = 0.25,
                          homophily: float | None = None) -> nx.DiGraph:
-    """Apply follow-back and mutual-triad closure to human-only graph."""
+    """Public API used by ``adaptive/graphs.py``; preserves all node degrees."""
     x = np.asarray(x, dtype=float)
+    if not isinstance(graph, nx.DiGraph) or graph.is_multigraph():
+        raise ValueError("Expected a simple nx.DiGraph")
     if set(graph.nodes) != set(range(len(x))):
-        raise ValueError("Human nodes must be numbered 0..n_humans-1")
-    if graph.is_multigraph() or not graph.is_directed() or nx.number_of_selfloops(graph):
-        raise ValueError("Require simple directed graph without self-loops")
-    original_edges = graph.number_of_edges()
-    g = add_follow_backs(graph, x, rng, reciprocity, homophily)
-    if closure:
-        g = close_mutual_triads(g, x, rng, closure, homophily)
-    assert g.number_of_edges() == original_edges
+        raise ValueError("Human nodes must be labelled 0..n_humans-1")
+    if nx.number_of_selfloops(graph):
+        raise ValueError("Graph cannot contain self-loops")
+    if not 0 <= reciprocity <= 1 or not 0 <= closure <= 1:
+        raise ValueError("reciprocity and closure must be in [0,1]")
+    if homophily is not None and (not np.isfinite(homophily) or homophily <= 0):
+        raise ValueError("homophily must be positive or None")
+
+    g = graph.copy()
+    in_before = np.fromiter((g.in_degree(i) for i in range(len(x))), dtype=int)
+    out_before = np.fromiter((g.out_degree(i) for i in range(len(x))), dtype=int)
+    edges_before = g.number_of_edges()
+    upper_bound = sum(min(int(in_before[i]), int(out_before[i])) for i in range(len(x))) / edges_before if edges_before else 0.0
+    initial_reciprocity = _reciprocity(g)
+    targeted_swaps = _reciprocity_swaps(g, rng, reciprocity, x, homophily)
+    after_targeted = _reciprocity(g)
+    mixed_swaps = 0
+    if after_targeted + 1e-9 < reciprocity:
+        mixed_swaps = _mixed_reciprocity_swaps(g, rng, reciprocity, x, homophily)
+    before_clustering = _reciprocity(g)
+    triangle_swaps = _mutual_triangle_swaps(g, rng, closure, x, homophily)
+    after_clustering = _reciprocity(g)
+    print(
+        "[social_structure] "
+        f"initial={initial_reciprocity:.4f} "
+        f"after_targeted={after_targeted:.4f} "
+        f"before_clustering={before_clustering:.4f} "
+        f"after_clustering={after_clustering:.4f} "
+        f"target={reciprocity:.4f} upper_bound={upper_bound:.4f} "
+        f"swaps(targeted={targeted_swaps}, mixed={mixed_swaps}, "
+        f"triangles={triangle_swaps})",
+        flush=True,
+    )
+    assert g.number_of_edges() == edges_before
     assert nx.number_of_selfloops(g) == 0
+    assert np.array_equal(in_before, np.fromiter((g.in_degree(i) for i in range(len(x))), dtype=int))
+    assert np.array_equal(out_before, np.fromiter((g.out_degree(i) for i in range(len(x))), dtype=int))
+    achieved = _reciprocity(g)
+    if g.number_of_edges() and achieved + .005 < reciprocity:
+        warnings.warn(
+            f"Degree-preserving rewiring reached reciprocity {achieved:.3f} "
+            f"(target {reciprocity:.3f}; degree upper bound {upper_bound:.3f}). "
+            "Target may be infeasible or search exhausted.", stacklevel=2)
     return g
