@@ -128,9 +128,10 @@ def run_replicate( cfg: dict, condition: str, replicate: int, human_graph: nx.Di
         sigma=cfg["attention"]["limit"], q=float(q),
         include_self=get(cfg, "opinion_update", "include_self", default=True),
         threshold_inclusive=get(cfg, "opinion_update", "threshold_inclusive", default=True),
-        replacement_candidates=get(
-            cfg, "rewiring", "replacement", "candidates", default="all_nodes"
-        ),
+        replacement_candidates=get(cfg, "rewiring", "replacement", "candidates", default="all_nodes"),
+        follow_back=float(get(cfg, "rewiring", "follow_back", "probability", default=0.0)),
+        follow_back_gate=float(get(cfg, "rewiring", "follow_back", "gate_on_confidence", default=False)),
+        local_probability=float(get(cfg, "rewiring", "replacement", "local_probability", default=0.0)),
     )
 
     every = int(met_cfg.get("network_every", 10))
@@ -156,12 +157,9 @@ def run_replicate( cfg: dict, condition: str, replicate: int, human_graph: nx.Di
 
     def record(t: int) -> None:
         humans = sim.x[:n_h]
-        series["entropy"][t] = opinion_metrics.opinion_entropy(
-            humans, met_cfg["entropy_bins"])
-        series["tendency"][t] = opinion_metrics.opinion_tendency(
-            humans, met_cfg["baseline"])
-        series["polarization"][t] = opinion_metrics.opinion_polarization(
-            humans, met_cfg["baseline"])
+        series["entropy"][t] = opinion_metrics.opinion_entropy( humans, met_cfg["entropy_bins"])
+        series["tendency"][t] = opinion_metrics.opinion_tendency( humans, met_cfg["baseline"])
+        series["polarization"][t] = opinion_metrics.opinion_polarization( humans, met_cfg["baseline"])
         if history is not None:
             history[t] = humans
         if t in network_times:
@@ -217,6 +215,9 @@ def run_replicate( cfg: dict, condition: str, replicate: int, human_graph: nx.Di
         **snapshots,
         "initial_avg_path_length": initial_avg_path_length,
         "final_avg_path_length": final_avg_path_length,
+        "total_local_replacements": sim.n_local_replacements,
+        "total_global_replacements": sim.n_global_replacements,
+        "total_local_fallbacks": sim.n_local_fallbacks,
     }
 
 def run_conditions( cfg: dict, replicate: int, q: float, human_graph_fn: Callable[[dict, dict], nx.DiGraph], *, conditions: list[str] | None = None, ) -> dict[str, dict]:
@@ -247,6 +248,9 @@ def summary_row(result: dict) -> dict:
         "total_replaced_with_bot": int(np.nansum(result["n_replaced_with_bot"])),
         "initial_avg_path_length": float(result["initial_avg_path_length"]),
         "final_avg_path_length": float(result["final_avg_path_length"]),
+        "total_local_replacements": result["total_local_replacements"],
+        "total_global_replacements": result["total_global_replacements"],
+        "total_local_fallbacks": result["total_local_fallbacks"],
     }
 
     for key in (

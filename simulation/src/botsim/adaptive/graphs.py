@@ -14,10 +14,10 @@ from __future__ import annotations
 import networkx as nx
 import numpy as np
 from .social_structure import add_social_structure
+from statistics import NormalDist
 
 
-def _degrees_with_total(raw: np.ndarray, total: int, maximum: int,
-                        rng: np.random.Generator) -> np.ndarray:
+def _degrees_with_total(raw: np.ndarray, total: int, maximum: int, rng: np.random.Generator) -> np.ndarray:
     """Scale, integerize and cap positive sampled degrees to an exact total."""
     raw = np.asarray(raw, dtype=float)
     n = len(raw)
@@ -46,6 +46,22 @@ def _degrees_with_total(raw: np.ndarray, total: int, maximum: int,
     assert int(degrees.sum()) == total
     return degrees
 
+def correlate_out_in(in_deg: np.ndarray, out_deg: np.ndarray, rho: float, rng: np.random.Generator) -> np.ndarray:
+    """permute out degrees so their ranks correlate w in degree ranks."""
+
+    if rho == 0:
+        return out_deg
+    if not -1 < rho < 1:
+        raise ValueError("in_out_correlation must be within -1, 1")
+
+    n = len(in_deg)
+    ranks = np.argsort(np.argsort(in_deg + rng.random(n) * 1e-6))
+    z_in = np.array([NormalDist().inv_cdf((r + 0.5) / n) for r in ranks])
+    score = rho * z_in + np.sqrt(1 - rho ** 2) * rng.standard_normal(n)
+    permuted = np.empty_like(out_deg)
+    permuted[np.argsort(score)] = np.sort(out_deg)
+    
+    return permuted
 
 def _sample_sequences(cfg: dict, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
     net = cfg["network"]
@@ -91,12 +107,12 @@ def _sample_sequences(cfg: dict, rng: np.random.Generator) -> tuple[np.ndarray, 
     sampled_out = np.exp(np.clip(float(mu) + float(sigma) * rng.standard_normal(n), -40, 40))
     in_degrees = _degrees_with_total(sampled_in, edges, max_in, rng)
     max_out_degree = n - 1 - cfg["attention"]["limit"]
-    out_degrees = _degrees_with_total( sampled_out, edges, max_out_degree, rng)
+    out_degrees = _degrees_with_total(sampled_out, edges, max_out_degree, rng)
+    out_degrees = correlate_out_in(in_degrees, out_degrees, float(gen.get("in_out_correlation", 0.0)), rng)
     return in_degrees, out_degrees
 
 
-def _simple_realization(in_degrees: np.ndarray, out_degrees: np.ndarray,
-                        rng: np.random.Generator) -> nx.DiGraph:
+def _simple_realization(in_degrees: np.ndarray, out_degrees: np.ndarray, rng: np.random.Generator) -> nx.DiGraph:
     """Pair stubs by the directed configuration model and repair to a simple graph.
 
     Configuration-model pairing produces a directed multigraph. Discarding loops
@@ -108,9 +124,7 @@ def _simple_realization(in_degrees: np.ndarray, out_degrees: np.ndarray,
     if not nx.is_digraphical(in_degrees.tolist(), out_degrees.tolist()):
         raise ValueError("Sampled degree sequences are not graphical as a simple directed graph")
 
-    multi = nx.directed_configuration_model(
-        in_degrees.tolist(), out_degrees.tolist(), seed=rng,
-    )
+    multi = nx.directed_configuration_model( in_degrees.tolist(), out_degrees.tolist(), seed=rng, )
     graph = nx.DiGraph(multi)
     graph.remove_edges_from(nx.selfloop_edges(graph))
 
@@ -176,5 +190,4 @@ def directed_human_graph_from_cfg(cfg: dict, rngs: dict) -> nx.DiGraph:
         in_deg, out_deg = _sample_sequences(cfg, rng)
     raise ValueError(
         "Could not sample a graphical in/out-degree sequence in 40 attempts. "
-        "Reduce degree concentration or recalibrate the distribution parameters."
-    )
+        "Reduce degree concentration or recalibrate the distribution parameters.")
