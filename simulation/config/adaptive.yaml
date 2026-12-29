@@ -11,7 +11,7 @@ network:
   n_bots: 150
   generator:                         # fill from Myers 2014 / Efstathiades 2015; loader should refuse to run while any value is null
     method: directed_configuration_model
-    mean_degree: 35                   # justify using kwak efthia and sensitiyivy test 20, 60
+    mean_degree: 35                  # For all nodes, in and out degrees have this mean upon network initialization. (35: Kwak, Efstathiades)
     in_out_correlation: 0.6
     social_structure:
       enabled: true
@@ -63,7 +63,7 @@ opinion_update:
   empty_set: keep_opinion
 
 rewiring:
-  q_values: [0.0, 0.05, 0.1, 0.3]
+  q_values: [0.0, 0.01, 0.1, 0.3]
   trigger: attended_out_of_range # attention set members who fall outside confidence threshold ϵ 
   judged_on: opinions_at_t
   apply: end_of_step
@@ -78,8 +78,8 @@ rewiring:
     fallback: uniform_random_global
 
 simulation:
-  steps: 500                         # pilot sets the final T (300-500) from where structural metrics plateau
-  report_steps: [100, final]
+  steps: 1000                         # pilot sets the final T (300-500) from where structural metrics plateau
+  report_steps: [100, 300, 500, 750, final]
   burn_in: 20                        # carried over from static; used for time-averaged exposure metrics
   replicates: 50
   master_seed: 42
@@ -97,19 +97,13 @@ metrics:
     network: [mean_bot_in_degree, opinion_assortativity, in_degree_gini, unfollow_counts, reciprocity, largest_wcc_proportion, largest_scc_proportion, clustering_coef] 
   # gini measures whether rewiring concentrates followers around a few popular accounts or dist more evenly
 
-sensitivity:
-  enabled: false
-  epsilon_mean: [0.2, 0.3]
-  network_size: [3000, 5000]
-  #could add mroe if needed
-
 convergence:                     # network considered converged when average opinion change is <= 0.01 for 5 consecutive timesteps.   
   opinion: 
     metric: mean_abs_change
-    threshold: 0.01
-    continue_for: 5
+    threshold: 0.0001
+    continue_for: 50
 
 output:
-  dir: results/adaptive
+  dir: results/adaptive_main
   save_opinion_history: true
-  save_edge_snapshots_at: [0, 100, last]
+  save_edge_snapshots_at: [0, 100, 300, 500, 750, last]
